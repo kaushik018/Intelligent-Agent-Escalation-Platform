@@ -1,0 +1,5 @@
+# The voice agent, on top of the API's packages
+-r requirements.txt
+httpx==0.28.1
+livekit-agents[cartesia,deepgram,openai,silero]==1.9.7
+livekit-plugins-noise-cancellation==0.3.3
