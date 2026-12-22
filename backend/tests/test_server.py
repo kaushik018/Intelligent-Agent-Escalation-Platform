@@ -65,10 +65,11 @@ def test_other_websites_cannot_listen_in(client):
             pass
 
 
-def test_search_puts_the_closest_answer_first():
+def test_search_goes_by_meaning_not_shared_words():
     entries = [
-        {"question": "Where are you located?", "answer": "210 Main Street"},
-        {"question": "How much does a haircut cost?", "answer": "From $45"},
+        {"question": "Can I bring my dog?", "answer": "Only service animals, sorry."},
+        {"question": "Where are you located?", "answer": "We're at 210 Main Street."},
+        {"question": "How much does a haircut cost?", "answer": "From $45."},
     ]
-    assert closest("what do haircuts cost", entries)[0]["answer"] == "From $45"
+    assert closest("which road can I find you on", entries)[0]["question"] == "Where are you located?"
     assert closest("anything", []) == []

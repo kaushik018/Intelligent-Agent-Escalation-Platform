@@ -1,5 +1,6 @@
 """The API and live updates behind the supervisor dashboard."""
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
@@ -16,7 +17,14 @@ from store import HELP_REQUESTS, LEARNED, PREDEFINED, open_store
 
 load_dotenv()
 
-app = FastAPI(title="Salon receptionist API")
+
+@asynccontextmanager
+async def lifespan(_):
+    closest("hello", await all_answers())  # read the saved answers now, so the first caller doesn't have to wait
+    yield
+
+
+app = FastAPI(title="Salon receptionist API", lifespan=lifespan)
 app.state.store = open_store()
 watchers: set[WebSocket] = set()
 
@@ -107,7 +115,7 @@ async def list_answers():
 
 @app.get("/knowledge/search")
 async def search_answers(question: Text):
-    return closest(question, await all_answers())
+    return await run_in_threadpool(closest, question, await all_answers())
 
 
 @app.post("/knowledge", status_code=201)
