@@ -81,20 +81,27 @@ class Receptionist(Agent):
         url = self.backend_url.replace("http", "ws", 1) + "/ws"
         async for socket in websockets.connect(url):  # reconnects by itself if the connection drops
             try:
+                if self.waiting:  # an answer given while the connection was down never got here, so go and look
+                    for request in await self.call_backend("GET", "/help-requests"):
+                        self.pass_on(request)
                 async for message in socket:
                     event = json.loads(message)
-                    if event["type"] != "request_answered":
-                        continue
-                    # Other calls' answers arrive here too. Only pass on the ones this caller asked for.
-                    question = self.waiting.pop(event["data"]["id"], None)
-                    if question:
-                        self.session.generate_reply(
-                            instructions=f"Your supervisor just answered the caller's question. "
-                            f"Question: {question} Answer: {event['data']['supervisor_response']} "
-                            f"Pass the answer on to the caller now."
-                        )
+                    if event["type"] == "request_answered":
+                        self.pass_on(event["data"])
             except websockets.ConnectionClosed:
                 continue
+            except ToolError:  # the API isn't ready yet
+                await asyncio.sleep(1)
+
+    def pass_on(self, request):
+        """Tell the caller what the supervisor said. Answers for other calls come through here too, so skip those."""
+        if request["status"] == "resolved" and request["id"] in self.waiting:
+            question = self.waiting.pop(request["id"])
+            self.session.generate_reply(
+                instructions=f"Your supervisor just answered the caller's question. "
+                f"Question: {question} Answer: {request['supervisor_response']} "
+                f"Pass the answer on to the caller now."
+            )
 
 
 server = AgentServer()

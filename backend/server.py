@@ -27,6 +27,7 @@ async def lifespan(_):
 app = FastAPI(title="Salon receptionist API", lifespan=lifespan)
 app.state.store = open_store()
 watchers: set[WebSocket] = set()
+being_answered: set[str] = set()
 
 COLLECTIONS = {"predefined": PREDEFINED, "learned": LEARNED}
 Source = Literal["predefined", "learned"]
@@ -85,17 +86,27 @@ async def create_request(new: NewRequest):
 
 @app.post("/help-requests/{request_id}/answer")
 async def answer_request(request_id: str, body: SupervisorAnswer):
-    request = await use_store("get", HELP_REQUESTS, request_id)
-    if request is None:
-        raise HTTPException(404, "That request doesn't exist.")
-    if request["status"] == "resolved":
-        raise HTTPException(409, "Someone already answered this request.")
+    already_answered = HTTPException(409, "Someone already answered this request.")
+    if request_id in being_answered:  # another supervisor pressed send a moment earlier
+        raise already_answered
 
-    changes = {"status": "resolved", "supervisor_response": body.answer, "answered_at": now()}
-    request = await use_store("update", HELP_REQUESTS, request_id, changes)
+    being_answered.add(request_id)
+    try:
+        request = await use_store("get", HELP_REQUESTS, request_id)
+        if request is None:
+            raise HTTPException(404, "That request doesn't exist.")
+        if request["status"] == "resolved":
+            raise already_answered
 
-    # Save the answer, so the agent can use it on the next call.
-    await use_store("add", LEARNED, {"question": request["question"], "answer": body.answer, "request_id": request_id})
+        changes = {"status": "resolved", "supervisor_response": body.answer, "answered_at": now()}
+        request = await use_store("update", HELP_REQUESTS, request_id, changes)
+
+        # Save the answer, so the agent can use it on the next call.
+        saved = {"question": request["question"], "answer": body.answer, "request_id": request_id}
+        await use_store("add", LEARNED, saved)
+    finally:
+        being_answered.discard(request_id)
+
     await notify("request_answered", request)
     return request
 
