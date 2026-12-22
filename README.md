@@ -26,14 +26,42 @@ The language model runs the conversation and has two tools:
 
 | Tool | What it does |
 |---|---|
-| `look_up_answer` | Gets the 20 saved answers closest to the question. The model uses one only if it really fits. |
+| `look_up_answer` | Gets the 20 saved answers closest in meaning to the question. The model uses one only if it really fits. |
 | `ask_supervisor` | Sends the question to the dashboard, then keeps helping the caller while they wait. |
 
 LiveKit carries the audio. The dashboard and the agent both get updates over a WebSocket, so nobody has to refresh.
 
+## Results
+
+**Finding the right saved answer.** Tested on 120 caller questions that weren't used to choose the search method:
+
+| The right answer is in the | Keyword search | Search by meaning (used now) |
+|---|---|---|
+| first result | 32% | **67%** |
+| top 5 results | 58% | **90%** |
+| 20 results the agent reads | 82% | **95%** |
+
+Keyword search misses "Can I bring my dog?" when a caller says "is it ok if my puppy comes with me". A small
+embedding model, [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), finds it
+first. A search runs on the CPU and takes about 2 ms. The questions and the 60 saved answers are made up, so
+real callers could score differently.
+
+**Getting each supervisor's answer to the right caller.** With 100 calls at once, all 100 answers reached the
+right caller, and nobody heard anyone else's. In this test, two supervisors answer every question at the same
+moment and only the first one counts. 20 of the calls also lose their connection before the answer comes. The
+language model and speech are scripted, and everything runs on one computer.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m evals.search                  # search scores
+pytest tests/test_busy_line.py -s       # 100 calls at once
+```
+
 ## Run the dashboard
 
-This part needs no accounts. You need Python 3.12 or newer and Node.js 22.12 or newer.
+This part needs no accounts. You need Python 3.12 or newer and Node.js 22.12 or newer. The first start
+downloads the search model (90 MB).
 
 ```bash
 # Terminal 1: the API, at http://localhost:8000
@@ -86,14 +114,15 @@ cd ../frontend
 npm test
 ```
 
-The backend tests run the real agent against the real API, including a full escalation with two calls at
-once. Only the language model is replaced with a scripted one, so they need no keys and make no real calls.
+The backend tests run the real agent against the real API. Only the language model is replaced with a
+scripted one, so they need no keys and make no real calls.
 
 ## Limits
 
 - **There is no login yet.** Anyone who can open the dashboard can answer callers, so keep it on your own
   computer or a private network.
 - The agent answers questions. It can't book or change appointments.
+- The search model only understands English.
 
 ## Project layout
 
@@ -101,8 +130,9 @@ once. Only the language model is replaced with a scripted one, so they need no k
 backend/
   agent.py        the voice agent and its two tools
   server.py       the API and live updates
-  knowledge.py    finds the closest saved answers
+  knowledge.py    finds the saved answers closest in meaning
   store.py        keeps data in memory or Firebase
+  evals/          the test questions, and the search scores
   tests/
 frontend/
   src/HelpRequests.jsx    questions waiting for a supervisor
@@ -110,4 +140,4 @@ frontend/
   src/useSalon.js         loads data and listens for updates
 ```
 
-**Built with:** Python, FastAPI, LiveKit Agents, OpenAI, Deepgram, Cartesia, Firebase, React, Material UI
+**Built with:** Python, FastAPI, LiveKit Agents, OpenAI, FastEmbed, Deepgram, Cartesia, Firebase, React, Material UI
