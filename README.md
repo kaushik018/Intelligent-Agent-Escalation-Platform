@@ -1,126 +1,113 @@
-## Intelligent-Agent-Escalation-Platform
+# Intelligent Agent Escalation Platform
 
-A human-in-the-loop AI receptionist solution designed for salons, managing customer calls, escalating complex issues to human supervisors, and continuously improving its internal knowledge base.
+An AI phone receptionist for a hair salon that knows when to ask a person.
 
-**Key Features**
+The agent answers calls by voice. When the salon's saved answers don't cover a question, it sends the
+question to a supervisor's live dashboard. The supervisor types an answer, the agent tells the caller
+during the same call, and the answer is saved for the next one.
 
-- AI-driven call management with natural, conversational interactions
-- Tailored, salon-specific professional responses
-- Appointment booking and schedule management
-- Detailed service and pricing information
-- Staff availability and expertise lookup
-- Seamless escalation to human supervisors when necessary
-- Real-time tracking and management of customer requests
-- Adaptive knowledge base with ongoing learning and updates
+![A caller's question waiting on the supervisor dashboard, with an answer typed in](docs/dashboard.png)
 
-**Technology Stack**
+## How a call works
 
-- **Backend:** Python with FastAPI
-- **Frontend:** React
-- **Voice Processing:** LiveKit
-- **AI Components:**
-  - Deepgram: Converts spoken input to text
-  - OpenAI: Generates context-aware, intelligent replies
-  - Cartesia: Transforms text responses into lifelike speech
-- **Knowledge Base:** Cartesia
-- **Database:** Firebase
-- **Real-time Communication:** WebSocket
-
-**Project Structure**
-
-```
-smart-agent-escalation-suite/
-├── backend/                 # FastAPI backend services
-│   ├── agent.py            # LiveKit voice agent logic
-│   └── requirements.txt    # Python dependencies
-├── frontend/               # React user interface
-├── config/                 # Configuration files
-└── docs/                   # Documentation resources
+```mermaid
+flowchart TD
+    A[Caller asks a question] --> B[Deepgram turns speech into text]
+    B --> C{Is it covered by a saved answer?}
+    C -- Yes --> D[OpenAI model words the reply]
+    C -- No --> E[Question appears on the dashboard]
+    E --> F[Supervisor types an answer]
+    F --> G[(Saved for the next call)]
+    F --> D
+    D --> H[Cartesia speaks it to the caller]
 ```
 
-**Setup Guide**
+The language model runs the conversation and has two tools:
 
-*Prerequisites*
+| Tool | What it does |
+|---|---|
+| `look_up_answer` | Gets the 20 saved answers closest to the question. The model uses one only if it really fits. |
+| `ask_supervisor` | Sends the question to the dashboard, then keeps helping the caller while they wait. |
 
-- Python 3.8 or newer
-- Node.js 16 or newer
-- Firebase account
-- API credentials for:
-  - OpenAI
-  - Deepgram
-  - Cartesia
-  - LiveKit
+LiveKit carries the audio. The dashboard and the agent both get updates over a WebSocket, so nobody has to refresh.
 
-*Installation Steps*
+## Run the dashboard
 
-1. Clone the repository
+This part needs no accounts. You need Python 3.12 or newer and Node.js 22.12 or newer.
 
-2. Create and activate a virtual environment:
+```bash
+# Terminal 1: the API, at http://localhost:8000
+cd backend
+python3 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn server:app --reload
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # macOS/Linux
-   # or
-   .venv\Scripts\activate     # Windows
-   ```
+# Terminal 2: the dashboard, at http://localhost:3000
+cd frontend
+npm install
+npm start
+```
 
-3. Install backend dependencies:
+To see a question arrive, open the dashboard and run this in a third terminal:
 
-   ```bash
-   cd backend
-   pip install -r requirements.txt
-   ```
+```bash
+curl -X POST http://localhost:8000/help-requests \
+  -H "Content-Type: application/json" \
+  -d '{"question": "Do you do bridal makeup?", "caller": "Priya"}'
+```
 
-4. Install frontend dependencies:
+## Run the voice agent
 
-   ```bash
-   cd frontend
-   npm install
-   ```
+The agent needs API keys from [LiveKit](https://livekit.io), [OpenAI](https://platform.openai.com),
+[Deepgram](https://deepgram.com) and [Cartesia](https://cartesia.ai). Keep the API from the last step running.
 
-5. Configure environment variables:
+```bash
+cd backend
+source venv/bin/activate
+pip install -r requirements-agent.txt
+cp .env.example .env            # then fill in your keys
+python agent.py download-files
+python agent.py console         # talk to it from your terminal
+python agent.py dev             # or take calls through LiveKit
+```
 
-   ```bash
-   cp .env.example .env
-   # Edit .env with your credentials:
-   # - LIVEKIT_URL
-   # - LIVEKIT_API_KEY
-   # - LIVEKIT_API_SECRET
-   # - OPENAI_API_KEY
-   # - DEEPGRAM_API_KEY
-   ```
+To keep data after a restart, add the path of a Firebase service account file to `.env`. Without it,
+everything stays in memory.
 
-*Running the System*
+## Test
 
-- Launch the backend:
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
 
-  ```bash
-  cd backend
-  uvicorn main:app --reload
-  ```
+cd ../frontend
+npm test
+```
 
-- Start the frontend:
+The backend tests run the real agent against the real API, including a full escalation with two calls at
+once. Only the language model is replaced with a scripted one, so they need no keys and make no real calls.
 
-  ```bash
-  cd frontend
-  npm start
-  ```
+## Limits
 
-- Run the LiveKit agent:
+- **There is no login yet.** Anyone who can open the dashboard can answer callers, so keep it on your own
+  computer or a private network.
+- The agent answers questions. It can't book or change appointments.
 
-  ```bash
-  cd backend
-  python agent.py
-  ```
+## Project layout
 
-**System Overview**
+```
+backend/
+  agent.py        the voice agent and its two tools
+  server.py       the API and live updates
+  knowledge.py    finds the closest saved answers
+  store.py        keeps data in memory or Firebase
+  tests/
+frontend/
+  src/HelpRequests.jsx    questions waiting for a supervisor
+  src/SavedAnswers.jsx    what the agent knows
+  src/useSalon.js         loads data and listens for updates
+```
 
-| Component                 | Responsibilities                                                                 |
-|---------------------------|----------------------------------------------------------------------------------|
-| AI Receptionist Agent     | Handles calls, processes queries, manages speech-to-text and text-to-speech,     |
-|                           | escalates to supervisors, and updates the knowledge base                         |
-| Supervisor Dashboard      | Displays and manages escalated requests, enables supervisor responses,           |
-|                           | monitors performance, and allows knowledge base updates                          |
-| Knowledge Base System     | Stores Q&A pairs, provides context for AI, and evolves based on supervisor input |
-
-This suite empowers salons with an intelligent, responsive, and ever-improving receptionist platform that balances automation with human oversight.
+**Built with:** Python, FastAPI, LiveKit Agents, OpenAI, Deepgram, Cartesia, Firebase, React, Material UI
